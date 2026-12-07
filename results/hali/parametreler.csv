@@ -1,8 +1,8 @@
 Parametre,Değer,Kaynak
-yuz_sayisi,2,VARSAYIM
-atki_sistemi,2,VARSAYIM
 halfe_basina_tezgah,1,FABRİKA
 telci_basina_tezgah,1,FABRİKA
+vardiya_ekipleri,True,VARSAYIM
+devamsizlik_orani,0.0,VARSAYIM
 is_rolleri,"(('atki_kopusu', 'halfe'), ('top_indirme', 'halfe'), ('ayar', 'halfe'), ('renk_degisimi', 'halfe'), ('kontrol', 'halfe'), ('cozgu_kopusu', 'telci'), ('besleme', 'telci'))",VARSAYIM
 top_uzunlugu,"Üçgen(20, 30, 40)",VARSAYIM
 renk_degisim_olasiligi,0.3,VARSAYIM
@@ -11,13 +11,14 @@ renk_ekibi,1,VARSAYIM
 renk_ekip_payi,0.85,"FABRİKA (""büyük oranda""), oran VARSAYIM"
 renk_degisim,"Üçgen(60, 90, 150)",VARSAYIM
 ayar,"Üçgen(10, 20, 40)",VARSAYIM
-atki_kopus_saat,1.5,VARSAYIM
-cozgu_kopus_saat,2.0,VARSAYIM
+kopus_100k,"(('K01', 22.0), ('K02', 4.0), ('K03', 20.0), ('K04', 15.0), ('K05', 3.4), ('K06', 4.2))",VARSAYIM
 atki_mudahale,"Üçgen(0.5, 1, 2)",VARSAYIM
 cozgu_mudahale,"Üçgen(1, 2.5, 5)",VARSAYIM
+kopus_mudahale,(),VARSAYIM
 top_indirme,"Üçgen(6, 10, 15)",VARSAYIM
 besleme_aralik,Üstel(ort 45),VARSAYIM
 besleme_sure,"Üçgen(2, 3, 5)",VARSAYIM
+besleme_tolerans_dk,20.0,VARSAYIM
 kontrol_aralik,Üstel(ort 30),VARSAYIM
 kontrol_sure,"Üçgen(2, 4, 8)",VARSAYIM
 yurume_tezgah_arasi,0.15,VARSAYIM
@@ -26,6 +27,7 @@ secim_kurali,oncelikli,VARSAYIM
 ariza_mtbf_saat,40.0,VARSAYIM
 ariza_onarim,"Üçgen(20, 45, 120)",VARSAYIM
 teknisyen_sayisi,2,VARSAYIM
+destek_hafta_sonu,True,VARSAYIM
 cozgu_uzunlugu_m,600.0,VARSAYIM
 cozgu_degisim,"Üçgen(120, 180, 300)",VARSAYIM
 cozgu_ekibi,1,VARSAYIM
@@ -47,3 +49,4 @@ kisisel_aralik,Üstel(ort 120),VARSAYIM
 kisisel_sure,"Üçgen(3, 5, 10)",VARSAYIM
 sure_gun,7.0,VARSAYIM
 isinma_dk,480.0,VARSAYIM
+baslangic,2026-01-05 08:00,VARSAYIM

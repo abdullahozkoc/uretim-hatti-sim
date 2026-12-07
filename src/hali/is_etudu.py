@@ -3,7 +3,7 @@
 1. Zaman etüdü  -> gözlenen süre, performans puanı -> normal süre, standart süre,
                    gerekli gözlem sayısı ve modele girecek dağılım.
 2. İş örneklemesi -> durum oranları, güven aralıkları, gerekli gözlem sayısı.
-3. Kopuş / arıza kayıtları -> dokuma saati başına kopuş sıklığı, MTBF, onarım süresi.
+3. Kopuş / arıza kayıtları -> kopuş sıklığı (dokuma saati ve 100 bin atkı başına), MTBF, onarım süresi.
 4. Sanal iş örneklemesi -> etüde başlamadan önce simülasyon üzerinde "kaç tur gözlem
    yeterli?" sorusunu deneme; ölçüm gelince model ile sahayı karşılaştırma (doğrulama).
 
@@ -21,8 +21,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from src.hali.model import PERSONEL_DURUMLARI, TEZGAH_DURUMLARI, HaliSonuc
-from src.hali.parametre import Dagilim, HaliParam, sabit, ucgen
+from src.hali.model import PERSONEL_DISI, PERSONEL_DURUMLARI, TEZGAH_DURUMLARI, HaliSonuc
+from src.hali.parametre import KOPUS_TURLERI, Dagilim, HaliParam, sabit, ucgen
 
 # Zaman etüdü formundaki model_alani sütununun alabileceği değerler
 SURE_ALANLARI = ("atki_mudahale", "cozgu_mudahale", "top_indirme", "ayar", "renk_degisim", "besleme_sure",
@@ -215,16 +215,20 @@ def sanal_is_ornekleme(sonuc: HaliSonuc, tur_sayisi: int, seed: int = 0) -> pd.D
     rng = np.random.default_rng(seed)
     c = sonuc.cizelge
     t0, t1 = c["bas"].min(), c["bit"].max()
+    c = c[~c["durum"].isin(PERSONEL_DISI)]           # vardiyası olmayan kişi gözlenmez
     anlar = np.sort(rng.uniform(t0, t1, tur_sayisi))
     tipler = {**{t: "tezgah" for t in sonuc.tezgah["tezgah"]},
               **dict(zip(sonuc.personel["personel"], sonuc.personel["rol"]))}
     satirlar = []
     for kaynak, g in c.groupby("kaynak", sort=False):
         g = g.sort_values("bas")
-        idx = np.clip(np.searchsorted(g["bit"].to_numpy(), anlar, side="right"), 0, len(g) - 1)
+        bas, bit = g["bas"].to_numpy(), g["bit"].to_numpy()
+        idx = np.clip(np.searchsorted(bit, anlar, side="right"), 0, len(g) - 1)
+        icinde = (bas[idx] <= anlar) & (anlar < bit[idx])
         tip = tipler[kaynak]
-        for tur, (an, d) in enumerate(zip(anlar, g["durum"].to_numpy()[idx])):
-            satirlar.append((tur + 1, round(float(an), 2), tip, kaynak, d))
+        for tur, (an, d, ok) in enumerate(zip(anlar, g["durum"].to_numpy()[idx], icinde)):
+            if ok:
+                satirlar.append((tur + 1, round(float(an), 2), tip, kaynak, d))
     return pd.DataFrame(satirlar, columns=["tur", "zaman_dk", "kaynak_tipi", "kaynak", "durum"])
 
 
@@ -267,18 +271,21 @@ def yakinsama(sonuc: HaliSonuc, turlar=(10, 25, 50, 100, 200, 400), tekrar: int 
 
 
 # -------------------------------------------------------- kopuş ve arıza kayıtları
-def kopus_analiz(df: pd.DataFrame, dokuma_saati: float) -> pd.DataFrame:
-    """Kopuş kayıtları -> tür başına sıklık (/dokuma saati), bekleme ve müdahale süreleri.
+def kopus_analiz(df: pd.DataFrame, dokuma_saati: float, atki_dk: float | None = None) -> pd.DataFrame:
+    """Kopuş kayıtları -> tür başına sıklık (/dokuma saati ve /100 bin atkı), bekleme ve müdahale süreleri.
 
     Sütunlar: tezgah, tur (atki | cozgu), durus_dk, mudahale_bas_dk, bitis_dk
     (aynı başlangıca göre dakika). dokuma_saati: gözlem süresince toplam dokuma
-    saati (tezgâh sayısı × gözlem saati × dokuma oranı).
+    saati (tezgâh sayısı × gözlem saati × dokuma oranı). atki_dk: ortalama devir (atkı/dk);
+    verilirse 100 bin atkı başına sıklık da hesaplanır (modelin birimi).
     """
     satirlar = []
     for tur, g in df.groupby("tur"):
         bek = g["mudahale_bas_dk"] - g["durus_dk"]
         mud = g["bitis_dk"] - g["mudahale_bas_dk"]
-        satirlar.append({"tur": tur, "adet": len(g), "saat_basina": len(g) / dokuma_saati,
+        saat = len(g) / dokuma_saati
+        satirlar.append({"tur": tur, "adet": len(g), "saat_basina": saat,
+                         "atki_100k": saat / (atki_dk * 60) * 1e5 if atki_dk else float("nan"),
                          "ort_bekleme_dk": float(bek.mean()), "ort_mudahale_dk": float(mud.mean()),
                          "mudahale_dagilim": dagilim_oner(mud.to_numpy(), f"ÖLÇÜM: kopuş kaydı n={len(g)}")})
     return pd.DataFrame(satirlar)
@@ -336,10 +343,21 @@ def parametreleri_guncelle(p: HaliParam, zaman: pd.DataFrame | None = None,
             if s["model_alani"] in SURE_ALANLARI:
                 p = p.olcum_ile(s["model_alani"], s["dagilim"], f"zaman etüdü, {s['eleman']}, n={s['n']}")
     if kopus is not None:
+        # Formda iki grup var (atki | cozgu); grubun 100 bin atkıdaki sıklığı, gruptaki KARMEN kodlarına
+        # mevcut oranları korunarak dağıtılır.
+        oran = dict(p.kopus_100k)
         for _, s in kopus.iterrows():
+            grup = "atki_kopusu" if s["tur"] == "atki" else "cozgu_kopusu"
             alan = "atki" if s["tur"] == "atki" else "cozgu"
-            p = p.olcum_ile(f"{alan}_kopus_saat", float(s["saat_basina"]), f"kopuş kaydı n={s['adet']}")
+            if np.isfinite(s.get("atki_100k", np.nan)):
+                kodlar = [k for k, (_, g) in KOPUS_TURLERI.items() if g == grup]
+                eski = sum(oran.get(k, 0.0) for k in kodlar)
+                for k in kodlar:
+                    oran[k] = float(s["atki_100k"]) * (oran.get(k, 0.0) / eski if eski else 1 / len(kodlar))
             p = p.olcum_ile(f"{alan}_mudahale", s["mudahale_dagilim"], f"kopuş kaydı n={s['adet']}")
+        if any(np.isfinite(x) for x in kopus.get("atki_100k", pd.Series(dtype=float))):
+            p = p.olcum_ile("kopus_100k", tuple((k, round(v, 3)) for k, v in oran.items()),
+                            f"kopuş kaydı n={int(kopus['adet'].sum())}")
     if ariza is not None:
         p = p.olcum_ile("ariza_mtbf_saat", ariza["mtbf_saat"], f"arıza kaydı n={ariza['adet']}")
         p = p.olcum_ile("ariza_onarim", ariza["onarim_dagilim"], f"arıza kaydı n={ariza['adet']}")
@@ -454,7 +472,8 @@ def analiz_et(klasor=FORM_KLASORU, p: HaliParam | None = None, kayit_saat: float
         b += [f"Dokuma saati = {p.tezgah_sayisi} tezgâh × {kayit_saat:g} saat × {dokuma_orani:.2f} = "
               f"{dokuma_saati:.0f} saat", ""]
         if kopus is not None:
-            kt = kopus_analiz(kopus, dokuma_saati)
+            ort_devir = float(np.mean([t.devir.ortalama for t in p.tezgahlar]))
+            kt = kopus_analiz(kopus, dokuma_saati, ort_devir)
             b += ["## Kopuşlar", "", _md(kt.assign(mudahale_dagilim=kt["mudahale_dagilim"].astype(str)).round(3)), ""]
         if ariza is not None:
             at = ariza_analiz(ariza, dokuma_saati)
@@ -499,8 +518,9 @@ def ornek_saha_verisi(klasor, p: HaliParam | None = None, seed: int = 99, gun: f
     klasor = Path(klasor)
     klasor.mkdir(parents=True, exist_ok=True)
     p = _r(p or HaliParam(), sure_gun=gun)
-    # Öğrenme eğrisi verisi için bir yeni halfe (H03) eklenir.
-    r = kos(_r(p, deneyim=(("H03", 0),)), seed)
+    # Öğrenme eğrisi verisi için bir yeni halfe (H03-A) eklenir.
+    yeni = "H03-A" if p.vardiya_ekipleri else "H03"
+    r = kos(_r(p, deneyim=((yeni, 0),)), seed)
     rng = np.random.default_rng(seed)
     isl = r.isler
     eleman = {"atki_kopusu": ("Atkı kopuşu düzeltme", "atki_mudahale"),
@@ -512,15 +532,15 @@ def ornek_saha_verisi(klasor, p: HaliParam | None = None, seed: int = 99, gun: f
     oran = p.yorgunluk_orani or 1.0
     z = []
     for tur, (ad, alan) in eleman.items():
-        g = pd.concat([isl[(isl["tur"] == tur) & (isl["personel"] != "H03")].head(60),
-                       isl[(isl["tur"] == tur) & (isl["personel"] == "H03")]])
+        g = pd.concat([isl[(isl["tur"] == tur) & (isl["personel"] != yeni)].head(60),
+                       isl[(isl["tur"] == tur) & (isl["personel"] == yeni)]])
         perf = rng.choice([90, 95, 100, 105, 110], len(g))
         for (_, s), pf in zip(g.iterrows(), perf):
             z.append({"tarih": "2026-12-01", "vardiya": 1, "gozlemci": "SENTETIK", "personel": s["personel"],
                       "tezgah": s["tezgah"], "eleman": ad, "model_alani": alan,
                       "sure_dk": round((s["bitis"] - s["baslama"]) * 100 / pf, 2), "performans": int(pf),
                       "mola_sonrasi_dk": round((s["yorgunluk"] - 1) / oran * 60),
-                      "tekrar": int(s["_tekrar"]) if s["personel"] == "H03" else "", "not": ""})
+                      "tekrar": int(s["_tekrar"]) if s["personel"] == yeni else "", "not": ""})
     pd.DataFrame(z).to_csv(klasor / "zaman_etudu.csv", index=False)
     o = sanal_is_ornekleme(r, int(gun * 3 * 3), seed)
     o.insert(0, "gozlemci", "SENTETIK")

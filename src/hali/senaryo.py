@@ -21,7 +21,7 @@ def _olcekle(p: HaliParam, alanlar, k) -> HaliParam:
     return replace(p, **{a: getattr(p, a).olcekle(k) for a in alanlar})
 
 
-YENI_PERSONEL = (("H03", 0), ("H07", 0), ("H11", 0), ("H14", 0))
+YENI_PERSONEL = (("H03-A", 0), ("H07-A", 0), ("H11-B", 0), ("H14-C", 0))
 
 
 SENARYOLAR: dict[str, tuple[str, Callable[[HaliParam], HaliParam]]] = {
@@ -38,12 +38,11 @@ SENARYOLAR: dict[str, tuple[str, Callable[[HaliParam], HaliParam]]] = {
            lambda p: replace(p, telci_basina_tezgah=2, mola_zamani="ayri", mola_kapsama="capraz")),
     "H7": ("Renk ekibi 2'ye çıkar", lambda p: replace(p, renk_ekibi=p.renk_ekibi + 1)),
     "H8": ("SMED: renk değişimi %40 kısa", lambda p: _olcekle(p, ("renk_degisim",), 0.6)),
-    "H9": ("İplik kalitesi: kopuşlar %30 az",
-           lambda p: replace(p, atki_kopus_saat=p.atki_kopus_saat * 0.7, cozgu_kopus_saat=p.cozgu_kopus_saat * 0.7)),
+    "H9": ("İplik kalitesi: kopuşlar %30 az", lambda p: p.kopus_olcekle(0.7)),
     "H10": ("Önleyici bakım: arıza aralığı ×1,5", lambda p: replace(p, ariza_mtbf_saat=p.ariza_mtbf_saat * 1.5)),
-    "H11": ("Devir +%10 (kopuş +%20)",
-            lambda p: replace(p, tezgahlar=tuple(replace(t, devir=t.devir.olcekle(1.1)) for t in p.tezgahlar),
-                              atki_kopus_saat=p.atki_kopus_saat * 1.2, cozgu_kopus_saat=p.cozgu_kopus_saat * 1.2)),
+    "H11": ("Devir +%10 (saatteki kopuş hızla artar; atkı başına kopuş da +%10)",
+            lambda p: replace(p, tezgahlar=tuple(replace(t, devir=t.devir.olcekle(1.1)) for t in p.tezgahlar)
+                              ).kopus_olcekle(1.1)),
     "H12": ("Telci, halfenin atkı kopuşu ve kontrolüne yardım eder", lambda p: replace(p, telci_yardim=True)),
     "H13": ("Yorgunluk yok (karşılaştırma için)", lambda p: replace(p, yorgunluk_orani=0.0)),
     "H14": ("Yorgunluk iki kat (saatte %6)", lambda p: replace(p, yorgunluk_orani=p.yorgunluk_orani * 2)),

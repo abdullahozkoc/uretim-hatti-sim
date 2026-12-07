@@ -26,16 +26,52 @@ etkisini önceden görmektir. Ölçüm ve kullanım adımları için ayrıntıl�
 | T11 | Schönherr | 70 | 4 m | 8 | 2800 |
 | T12 | Van De Wiele | 50 | 4 m | 8 | 2000 |
 
-Üretim hızı: m/dk = devir ÷ (sıra/m × sıra başına atkı); m² = boy × en × 2 yüz.
-Varsayımlar: devir Üçgen(70, 85, 100) /dk, her yeni topta yeniden çekilir; sıra sıklığı
-tarak × 1,5 (10 cm'de); 2 atkılı sistem; 8 renkli ve sık tezgâhlarda kopuş biraz daha sık.
+Model 14 tezgâhı (T01-T14) içerir.
+
+### m² (KARMEN ile aynı formül)
+
+Çift yüz m² = atkı ÷ atkı sıklığı (sıra / m) × tezgâh eni × örgü katsayısı.
+
+- "Devir", KARMEN'deki atkı sayacının dakikadaki artışıdır (atkı/dk).
+- Atkı sıklığı = 10 cm'deki hav sırası × 10 (fabrika hav sırasını sayar).
+- Örgü katsayısı **kaliteye** bağlıdır, tezgâha değil: 1/2V = 1, 1+1/2V = 0,5, 1/3V = 1/3W = 2/3,
+  2/3V = 2/3W = 4/3 (KARMEN Örgü tipleri tablosu). Fabrika ölçümü: 1+1/2V, sıklık 510, 27.312 atkı →
+  iki halı toplam 26,76 m (testte doğrulanır).
+- Her tezgâhın `kaliteler` listesi (Kalite, pay) vardır; her yeni topta paylara göre bir kalite
+  seçilir. Kalitenin kendi devri (`Kalite.devir`) varsa tezgâhın devri yerine o kullanılır.
+
+Varsayımlar (KARMEN kalite kartlarıyla değiştirilmeli): hav sırası tarak × 1,5 (10 cm'de), örgü 1/2V
+(T11: 1/3V, KARMEN 6.18); devir Üçgen(70, 85, 100) atkı/dk, her yeni topta yeniden çekilir.
+
+### Kopuşlar
+
+KARMEN'in altı kopuş türü (DOK-K01 atkı, K02 jüt, K03 hav, K04 çözgü, K05 diğer, K06 gücü)
+**100 bin atkı başına** tanımlanır (`kopus_100k`); bu yüzden devir artınca saatteki kopuş da artar.
+Tezgâhın `kopus_100k` değeri genel değerin yerine geçer; yoksa genel değer × `kopus_carpani`.
+Atkı, jüt ve diğer kopuşu halfenin, hav, çözgü ve gücü kopuşu telcinin işidir (VARSAYIM).
+Müdahale süresi grup bazında (`atki_mudahale`, `cozgu_mudahale`) ya da koda özel (`kopus_mudahale`).
+
+### Takvim, vardiyalar ve durdurmalar
+
+- Ölçüm `baslangic` tarihinde başlar (bir vardiya başı); ısınma ondan öncedir.
+  Vardiyalar A 08-16, B 16-24, C 00-08; C vardiyası önceki günün gecesine yazılır (KARMEN).
+  Fabrika pazar günü de çalışır; takvimde tatil yoktur.
+- `vardiya_ekipleri=True`: her vardiyanın ayrı halfe/telci ekibi (H01-A, TL01-B ...); kişi yalnız kendi
+  vardiyasında çalışır. `devamsizlik_orani`: kişinin vardiyaya gelmeme olasılığı; işine aynı ekip ve
+  roldeki komşusu bakar.
+- `destek_hafta_sonu=False`: cumartesi-pazar teknisyen, renk ve çözgü ekibi yoktur; renk değişimini halfe
+  yapar, arıza ve çözgü değişimi pazartesiyi bekler ("destek bekleme").
+- `durdurmalar`: ileri tarihli tezgâh durdurmaları (tezgâh, başlangıç, bitiş, tür, açıklama). Türler:
+  kapalı ve iş yok → `kapali` (planlanan süre dışı, KARMEN DOK-P04); planlı bakım, revizyon, çözgü/iplik
+  bekliyor, diğer → `planli_durus`. Tezgâh dokurken durdurma hemen başlar; bir işi bekliyorsa iş bitince.
+  `dokuma_planli` = dokuma ÷ (1 − kapalı).
 
 ## Personel ve işler
 
 | İş | Rol (varsayım) | Tezgâhı durdurur mu |
 |---|---|---|
-| Atkı kopuşu, top indirme, desen ayarı, halı kontrolü/düzeltme | Halfe | Kontrol hariç evet |
-| Çözgü/hav kopuşu, bobin/cağlık besleme | Telci | Besleme hariç evet |
+| Atkı/jüt/diğer kopuşu, top indirme, desen ayarı, halı kontrolü/düzeltme | Halfe | Kontrol hariç evet |
+| Çözgü/hav/gücü kopuşu, bobin/cağlık besleme | Telci | Kopuş evet; besleme `besleme_tolerans_dk` (20 dk) içinde yapılmazsa iplik biter, tezgâh durur |
 | Renk değişimi | Ekip (%85), kalan halfe | Evet |
 | Çözgü değişimi | Çözgü ekibi | Evet |
 | Arıza | Teknisyen (2) | Evet |

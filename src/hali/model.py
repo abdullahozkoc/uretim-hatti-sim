@@ -2,13 +2,23 @@
 
 Akış
 ----
-Her tezgâh kendi kalitesinde (tarak, sıra sıklığı, en) sırayla halı topu dokur.
-Devir değişkendir: her yeni topta tezgâhın devir dağılımından çekilir.
-Dokuma sırasında dört olay yarışır: atkı kopuşu, çözgü/hav kopuşu, mekanik arıza
-besleme ve halı kontrolü ihtiyacı (bu ikisi tezgâhı durdurmaz). Top bitince halfe topu indirir.
+Her tezgâh sırayla halı topu dokur; her yeni topta tezgâhın kalitelerinden biri seçilir
+(hav sırası sıklığı + örgü katsayısı) ve devir (atkı/dk) çekilir. m² KARMEN formülüyle
+hesaplanır: atkı ÷ sıklık × en × örgü katsayısı (çift yüz).
+Dokuma sırasında olaylar yarışır: kopuş (KARMEN'in 6 kopuş türü, 100 bin atkı başına, yani
+hız arttıkça saatteki kopuş da artar), mekanik arıza, besleme ve halı kontrolü ihtiyacı.
+Kontrol tezgâhı durdurmaz; besleme `besleme_tolerans_dk` içinde yapılmazsa iplik biter ve
+tezgâh besleme yapılana kadar durur. Top bitince halfe topu indirir.
 Sonraki top renk değişimi gerektiriyorsa bunu çoğunlukla renk ekibi, kalan durumda
 halfe yapar; yalnızca desen değişiyorsa halfe kısa bir ayar yapar. Çözgü
-bitince çözgü ekibi, arıza olunca teknisyen gelir.
+bitince çözgü ekibi, arıza olunca teknisyen gelir. `destek_hafta_sonu=False` ise
+cumartesi-pazar bu ekipler yoktur (renk değişimini halfe yapar, arıza ve çözgü pazartesiyi bekler).
+
+Takvim: ölçüm `baslangic` tarihinde başlar; vardiyalar A 08-16, B 16-24, C 00-08.
+`vardiya_ekipleri=True` ise her vardiyanın ayrı halfe/telci ekibi vardır (ad: H01-A, TL01-B ...).
+İleri tarihli durdurmalar (`durdurmalar`) aralıklarında tezgâh "kapali" (planlanan süre dışı)
+ya da "planli_durus" durumundadır; durdurma, tezgâh o an dokuyorsa hemen, bir işi bekliyorsa
+iş bitince başlar.
 
 Durduran bir işi bekleyen tezgâh "personel_bekleme" durumundadır: bu süre iş
 etüdündeki makine girişimi (machine interference) kaybıdır.
@@ -31,24 +41,28 @@ Yorgunluk: iş süresi, son moladan bu yana geçen saatle doğrusal uzar
 from __future__ import annotations
 
 import math
+from datetime import timedelta
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 import simpy
 
-from src.hali.parametre import ROLLER, Dagilim, HaliParam
+from src.hali.parametre import KOPUS_TURLERI, ROLLER, Dagilim, HaliParam
 
-TEZGAH_DURUMLARI = ("dokuma", "personel_bekleme", "atki_kopusu", "cozgu_kopusu", "top_indirme",
-                    "ayar", "renk_degisimi", "cozgu_degisimi", "ariza")
+TEZGAH_DURUMLARI = ("dokuma", "personel_bekleme", "atki_kopusu", "cozgu_kopusu", "besleme", "top_indirme",
+                    "ayar", "renk_degisimi", "destek_bekleme", "cozgu_degisimi", "ariza", "planli_durus", "kapali")
 PERSONEL_DURUMLARI = ("atki_kopusu", "cozgu_kopusu", "top_indirme", "ayar", "renk_degisimi", "besleme",
                       "kontrol", "yurume", "gozetim", "mola", "kisisel")
 OPERATOR_DURUMLARI = PERSONEL_DURUMLARI          # geriye dönük ad
+PERSONEL_DISI = ("vardiya_disi", "devamsiz")     # oranlara girmez (kişinin vardiyası değil / gelmedi)
 ETIKET = {
     "dokuma": "Dokuma", "personel_bekleme": "Personel bekleme (girişim)",
-    "atki_kopusu": "Atkı kopuşu müdahalesi", "cozgu_kopusu": "Çözgü/hav kopuşu müdahalesi",
+    "atki_kopusu": "Atkı/jüt/diğer kopuşu müdahalesi", "cozgu_kopusu": "Çözgü/hav/gücü kopuşu müdahalesi",
+    "destek_bekleme": "Ekip / teknisyen bekleme", "planli_durus": "Planlı durdurma (bakım vb.)",
+    "kapali": "Kapalı / iş yok", "vardiya_disi": "Vardiya dışı", "devamsiz": "Devamsız",
     "top_indirme": "Top indirme", "ayar": "Desen ayarı", "renk_degisimi": "Renk değişimi",
-    "cozgu_degisimi": "Çözgü değişimi", "ariza": "Arıza (bekleme + onarım)", "besleme": "İplik / bobin besleme",
+    "cozgu_degisimi": "Çözgü değişimi", "ariza": "Arıza onarımı", "besleme": "İplik / bobin besleme",
     "kontrol": "Halı kontrolü / düzeltme",
     "yurume": "Yürüme", "gozetim": "Gözetim / boş", "mola": "Mola", "kisisel": "Kişisel ihtiyaç",
 }
@@ -84,10 +98,14 @@ class Kaydedici:
             self._kapat()
             self.simdiki = yeni
 
-    def oranlar(self) -> dict:
+    def oranlar(self, haric=()) -> dict:
         self._kapat()
-        top = sum(self.sure.values())
-        return {d: (v / top if top else 0.0) for d, v in self.sure.items()}
+        top = sum(v for d, v in self.sure.items() if d not in haric)
+        return {d: (v / top if top else 0.0) for d, v in self.sure.items() if d not in haric}
+
+    def toplam(self, haric=()) -> float:
+        self._kapat()
+        return sum(v for d, v in self.sure.items() if d not in haric)
 
 
 @dataclass(eq=False)
@@ -119,7 +137,18 @@ class _Tezgah:
         self.r_kopus, self.r_sure = _akis(salon.seed, 1, i), _akis(salon.seed, 2, i)
         self.r_siparis, self.r_ariza = _akis(salon.seed, 3, i), _akis(salon.seed, 4, i)
         self.r_besleme, self.r_devir = _akis(salon.seed, 5, i), _akis(salon.seed, 6, i)
-        self.devir = self.tanim.devir.ornek(self.r_devir)
+        self.kalite = self.tanim.kalite_sec(self.r_siparis)
+        self.devir = (self.kalite.devir or self.tanim.devir).ornek(self.r_devir)
+        self.kopus = p.kopus_oranlari(self.tanim)                    # kod -> /100 bin atkı
+        self._kodlar = tuple(self.kopus)
+        self._kopus_pay = np.array([self.kopus[k] for k in self._kodlar], float)
+        self._kopus_top = float(self._kopus_pay.sum())
+        self.kopus_kod_sayisi = {k: 0 for k in self._kodlar}
+        self.durdurmalar = sorted((p.dakika(d.bas), p.dakika(d.bit), d.durum)
+                                  for d in p.durdurmalar if d.tezgah == self.ad)
+        self.durdurmalar = [d for d in self.durdurmalar if d[1] > 0]
+        self.besleme_is: Is | None = None
+        self.besleme_son = math.inf
         self.kalan_top = self.r_siparis.uniform(0.05, 1) * p.top_uzunlugu.ornek(self.r_siparis)
         self.kalan_cozgu = self.r_siparis.uniform(0.05, 1) * p.cozgu_uzunlugu_m
         self.ariza_kalan = self._ariza_araligi()
@@ -127,6 +156,7 @@ class _Tezgah:
         self.r_kontrol = _akis(salon.seed, 7, i)
         self.kontrol_kalan = p.kontrol_aralik.ornek(self.r_kontrol)
         self.m2 = 0.0
+        self.atki = 0.0
         self.top_sayisi = self.kopus_sayisi = self.ariza_sayisi = self.cozgu_sayisi = 0
         self.renk_sayisi = self.desen_sayisi = 0
         self.dokuma_dk = 0.0
@@ -148,6 +178,7 @@ class _Tezgah:
         sure = t1 - bas
         if sure > 0:
             self.m2 += sure * m2_dk
+            self.atki += sure * devir
             self.dokuma_dk += sure
             self.devir_dk += sure * devir
             # vardiya bazında üretim (ölçüm başından itibaren vardiya no)
@@ -173,47 +204,71 @@ class _Tezgah:
         self.kayit.durum(tur)
         yield is_.bitti
 
+    def _destek(self, kaynak, durum: str, sure: float):
+        """Ekip / teknisyen işi: kaynak boşalana (ve hafta sonu kapalı değilse) kadar bekleme, sonra iş."""
+        env = self.s.env
+        self.kayit.durum("destek_bekleme")
+        with kaynak.request(priority=1) as r:
+            yield r
+            self.kayit.durum(durum)
+            yield env.timeout(sure)
+
+    def _durdurma_bekle(self):
+        """Şu an bir durdurma aralığındaysa bitişine kadar bekler."""
+        env = self.s.env
+        while self.durdurmalar and self.durdurmalar[0][1] <= env.now:
+            self.durdurmalar.pop(0)
+        while self.durdurmalar and self.durdurmalar[0][0] <= env.now:
+            bas, bit, durum = self.durdurmalar.pop(0)
+            self.kayit.durum(durum)
+            yield env.timeout(bit - env.now)
+            while self.durdurmalar and self.durdurmalar[0][1] <= env.now:
+                self.durdurmalar.pop(0)
+
+    def _yeni_top(self) -> None:
+        p, tz = self.s.p, self.tanim
+        self.kalan_top = p.top_uzunlugu.ornek(self.r_siparis)
+        self.kalite = tz.kalite_sec(self.r_siparis)
+        self.devir = (self.kalite.devir or tz.devir).ornek(self.r_devir)
+
     def calis(self):
         s, p, env, tz = self.s, self.s.p, self.s.env, self.tanim
         while True:
+            yield from self._durdurma_bekle()
             if self.kalan_top <= 1e-9:
                 yield from self.personele_is("top_indirme", p.top_indirme)
                 self.top_sayisi += self._olcumde()
                 u_degisim, u_ekip = self.r_siparis.random(2)
                 if u_degisim < p.renk_degisim_olasiligi:
                     self.renk_sayisi += self._olcumde()
-                    if u_ekip < p.renk_ekip_payi:
-                        self.kayit.durum("renk_degisimi")
-                        with s.renk_ekibi.request() as r:
-                            yield r
-                            yield env.timeout(p.renk_degisim.ornek(self.r_sure))
+                    if u_ekip < p.renk_ekip_payi and not s.destek_kapali():
+                        yield from self._destek(s.renk_ekibi, "renk_degisimi", p.renk_degisim.ornek(self.r_sure))
                     else:
                         yield from self.personele_is("renk_degisimi", p.renk_degisim)
                 elif u_degisim < p.renk_degisim_olasiligi + p.desen_degisim_olasiligi:
                     self.desen_sayisi += self._olcumde()
                     yield from self.personele_is("ayar", p.ayar)
-                self.kalan_top = p.top_uzunlugu.ornek(self.r_siparis)
-                self.devir = tz.devir.ornek(self.r_devir)
+                self._yeni_top()
+                continue                                     # yeni top öncesi durdurma var mı?
             if self.kalan_cozgu <= 1e-9:
-                self.kayit.durum("cozgu_degisimi")
-                with s.ekip.request() as r:
-                    yield r
-                    yield env.timeout(p.cozgu_degisim.ornek(self.r_sure))
+                yield from self._destek(s.ekip, "cozgu_degisimi", p.cozgu_degisim.ornek(self.r_sure))
                 self.kalan_cozgu = p.cozgu_uzunlugu_m
                 self.cozgu_sayisi += self._olcumde()
+                continue
 
-            hiz = tz.hiz_m_dk(self.devir, p.atki_sistemi)        # m / dk
-            m2_dk = hiz * tz.en_m * p.yuz_sayisi
-            ka = p.atki_kopus_saat * tz.kopus_carpani / 60
-            kc = p.cozgu_kopus_saat * tz.kopus_carpani / 60
+            hiz = tz.hiz_m_dk(self.devir, self.kalite)           # halı boyu, m / dk
+            m2_dk = tz.m2_dk(self.devir, self.kalite)           # çift yüz m² / dk
+            kopus_dk = self.devir * self._kopus_top / 1e5        # dakikada kopuş (hıza bağlı)
+            besleme_bekliyor = self.besleme_is is not None and not self.besleme_is.basladi.triggered
             adaylar = {
                 "top": self.kalan_top / hiz,
                 "cozgu_bitti": self.kalan_cozgu / hiz,
-                "atki_kopusu": self.r_kopus.exponential(1 / ka) if ka > 0 else math.inf,
-                "cozgu_kopusu": self.r_kopus.exponential(1 / kc) if kc > 0 else math.inf,
+                "kopus": self.r_kopus.exponential(1 / kopus_dk) if kopus_dk > 0 else math.inf,
                 "ariza": self.ariza_kalan,
-                "besleme": self.besleme_kalan,
+                "besleme": self.besleme_kalan if not besleme_bekliyor else math.inf,
                 "kontrol": self.kontrol_kalan,
+                "iplik_bitti": max(0.0, self.besleme_son - env.now) if besleme_bekliyor else math.inf,
+                "durdurma": (self.durdurmalar[0][0] - env.now) if self.durdurmalar else math.inf,
             }
             olay = min(adaylar, key=adaylar.get)
             dt = adaylar[olay]
@@ -226,45 +281,59 @@ class _Tezgah:
             self.kalan_top = max(0.0, self.kalan_top - dt * hiz) if olay != "top" else 0.0
             self.kalan_cozgu = max(0.0, self.kalan_cozgu - dt * hiz) if olay != "cozgu_bitti" else 0.0
             self.ariza_kalan -= dt
-            self.besleme_kalan -= dt
+            if not besleme_bekliyor:
+                self.besleme_kalan -= dt
             self.kontrol_kalan -= dt
 
-            if olay in ("besleme", "kontrol"):           # tezgâhı durdurmayan işler
+            if olay in ("besleme", "kontrol"):           # dokurken yapılan işler
                 sure_d = p.besleme_sure if olay == "besleme" else p.kontrol_sure
                 is_ = Is(self, olay, p.rol(olay), env.now, sure_d.ornek(self.r_sure), False,
                          env.event(), env.event())
                 s.talep_ekle(is_)
                 if olay == "besleme":
+                    self.besleme_is = is_
+                    self.besleme_son = env.now + p.besleme_tolerans_dk
                     self.besleme_kalan = p.besleme_aralik.ornek(self.r_besleme)
                 else:
                     self.kontrol_kalan = p.kontrol_aralik.ornek(self.r_kontrol)
-            elif olay in ("atki_kopusu", "cozgu_kopusu"):
+            elif olay == "iplik_bitti":                  # besleme gecikti: iplik bitti, tezgâh durur
+                is_ = self.besleme_is
+                if not is_.basladi.triggered:
+                    is_.durdurur = True
+                    self.kayit.durum("personel_bekleme")
+                    yield is_.basladi
+                if not is_.bitti.triggered:
+                    self.kayit.durum("besleme")
+                    yield is_.bitti
+            elif olay == "kopus":
+                kod = self._kodlar[int(self.r_kopus.choice(len(self._kodlar), p=self._kopus_pay / self._kopus_top))]
                 self.kopus_sayisi += self._olcumde()
-                dag = p.atki_mudahale if olay == "atki_kopusu" else p.cozgu_mudahale
-                yield from self.personele_is(olay, dag)
+                if self._olcumde():
+                    self.kopus_kod_sayisi[kod] += 1
+                yield from self.personele_is(KOPUS_TURLERI[kod][1], p.kopus_mudahale_dag(kod))
             elif olay == "ariza":
                 self.ariza_sayisi += self._olcumde()
-                self.kayit.durum("ariza")
-                with s.teknisyen.request() as r:
-                    yield r
-                    yield env.timeout(p.ariza_onarim.ornek(self.r_sure))
+                yield from self._destek(s.teknisyen, "ariza", p.ariza_onarim.ornek(self.r_sure))
                 self.ariza_kalan = self._ariza_araligi()
 
 
 class _Personel:
-    def __init__(self, salon: "_Salon", rol: str, k: int, tezgahlar: list[int]):
-        self.s, self.rol, self.k = salon, rol, k
+    def __init__(self, salon: "_Salon", rol: str, k: int, tezgahlar: list[int], ekip: str | None = None):
+        self.s, self.rol, self.k, self.ekip = salon, rol, k, ekip
         p, env = salon.p, salon.env
         self.yedek = rol == "yedek"
-        self.ad = {"halfe": "H", "telci": "TL", "yedek": "Y"}[rol] + f"{k + 1:02d}"
+        self.ad = {"halfe": "H", "telci": "TL", "yedek": "Y"}[rol] + f"{k + 1:02d}" + (f"-{ekip}" if ekip else "")
         self.tezgahlar = list(tezgahlar)
         self.isler = {(i, rol) for i in tezgahlar}
         self.konum = float(np.mean(tezgahlar)) if tezgahlar else (p.tezgah_sayisi - 1) / 2
-        self.kayit = Kaydedici(env, p.isinma_dk, PERSONEL_DURUMLARI, "gozetim", self.ad, salon.cizelge)
-        self.r = _akis(salon.seed, 10 + ROLLER.index(rol) if rol in ROLLER else 19, k)
+        ilk = "gozetim" if self.aktif(0.0) else "vardiya_disi"
+        self.kayit = Kaydedici(env, p.isinma_dk, PERSONEL_DURUMLARI + PERSONEL_DISI, ilk, self.ad, salon.cizelge)
+        e = "ABC".index(ekip) if ekip else 0
+        self.r = _akis(salon.seed, 10 + ROLLER.index(rol) if rol in ROLLER else 19, k * 3 + e)
         self.mola_kuyrugu: list[float] = []
         self.kisisel_bekliyor = 0
         self.molada = False
+        self.devamsiz = False
         self.bosta = False
         self._uyari = env.event()
         self.is_sayisi = 0
@@ -278,12 +347,34 @@ class _Personel:
             env.process(self.mola_takvimi())
             env.process(self.kisisel_ihtiyac())
 
+    # ------------------------------------------------------------- vardiya
+    def aktif(self, t: float) -> bool:
+        return self.ekip is None or self.s.p.vardiya_harf(t) == self.ekip
+
+    def sonraki_vardiya(self, t: float) -> float:
+        """t'den sonra bu kişinin vardiyasının başladığı an (ekipsizse t)."""
+        p = self.s.p
+        if self.ekip is None:
+            return t
+        b = p.vardiya_bas(t)
+        while True:
+            b += p.vardiya_dk
+            if p.vardiya_harf(b) == self.ekip:
+                return b
+
+    def vardiya_sonu(self, t: float) -> float:
+        p = self.s.p
+        return p.vardiya_bas(t) + p.vardiya_dk if self.ekip else math.inf
+
+    def calisiyor(self) -> bool:
+        return self.aktif(self.s.env.now) and not self.devamsiz
+
     def yorgunluk_carpani(self) -> float:
         p, now = self.s.p, self.s.env.now
-        vardiya_bas = (now // p.vardiya_dk) * p.vardiya_dk
+        vardiya_bas = p.vardiya_bas(now)
         saat = (now - max(self.son_dinlenme, vardiya_bas)) / 60
         f = min(p.yorgunluk_orani * saat, p.yorgunluk_tavan)
-        if p.yorgunluk_gece_ek and int(now // p.vardiya_dk) % 3 == 2:
+        if p.yorgunluk_gece_ek and p.vardiya_harf(now) == "C":
             f += p.yorgunluk_gece_ek
         return 1.0 + max(0.0, f)
 
@@ -302,8 +393,11 @@ class _Personel:
 
     def sorumlu(self) -> set:
         kume = set(self.isler)
-        for o in self.s.personel:
-            if o is not self and o.molada and self in self.s.kapsayanlar(o):
+        for o in self.s.kapsadiklari[self]:
+            if o.molada:
+                kume |= o.isler
+        for o in self.s.vekili_oldugu[self]:
+            if o.devamsiz:
                 kume |= o.isler
         return kume
 
@@ -318,30 +412,53 @@ class _Personel:
 
     def mola_takvimi(self):
         p, env = self.s.p, self.s.env
-        vardiya = 0
+        bas = p.vardiya_bas(0.0)
         while True:
-            bas = vardiya * p.vardiya_dk
-            for t, sure in p.molalar:
-                hedef = bas + t + self.mola_ofseti(sure)
-                if hedef > env.now:
-                    yield env.timeout(hedef - env.now)
-                self.mola_kuyrugu.append(sure)
-                self.uyandir()
-            vardiya += 1
-            sonraki = vardiya * p.vardiya_dk
-            if sonraki > env.now:
-                yield env.timeout(sonraki - env.now)
+            if self.aktif(bas):
+                for t, sure in p.molalar:
+                    hedef = bas + t + self.mola_ofseti(sure)
+                    if hedef > env.now:
+                        yield env.timeout(hedef - env.now)
+                    if hedef >= env.now - 1e-9 and not self.devamsiz:
+                        self.mola_kuyrugu.append(sure)
+                        self.uyandir()
+            bas += p.vardiya_dk
+            if bas > env.now:
+                yield env.timeout(bas - env.now)
 
     def kisisel_ihtiyac(self):
         p, env = self.s.p, self.s.env
         while True:
             yield env.timeout(p.kisisel_aralik.ornek(self.r))
-            self.kisisel_bekliyor += 1
-            self.uyandir()
+            if self.calisiyor():
+                self.kisisel_bekliyor += 1
+                self.uyandir()
+
+    def _vardiya_disi(self):
+        """Vardiyası değilse (ya da bu vardiyaya gelmediyse) sıradaki vardiyasına kadar bekler."""
+        s, p, env = self.s, self.s.p, self.s.env
+        while not self.aktif(env.now) or self.devamsiz:
+            if self.devamsiz and self.aktif(env.now):
+                yield env.timeout(self.vardiya_sonu(env.now) - env.now)
+                continue
+            self.devamsiz = False
+            self.kayit.durum("vardiya_disi")
+            self.mola_kuyrugu.clear()
+            self.kisisel_bekliyor = 0
+            yield env.timeout(self.sonraki_vardiya(env.now) - env.now)
+            self.son_dinlenme = env.now
+            if p.devamsizlik_orani > 0 and not self.yedek and self.r.random() < p.devamsizlik_orani:
+                self.devamsiz = True
+                self.kayit.durum("devamsiz")
+                for o in s.vekiller(self):
+                    o.uyandir()
 
     def calis(self):
         s, p, env = self.s, self.s.p, self.s.env
         while True:
+            if not self.calisiyor():
+                yield from self._vardiya_disi()
+                continue
             if self.mola_kuyrugu:
                 sure = self.mola_kuyrugu.pop(0)
                 self.molada = True
@@ -362,7 +479,11 @@ class _Personel:
                 self.kayit.durum("gozetim")
                 self.bosta = True
                 self._uyari = env.event()
-                yield self._uyari
+                kalan = self.vardiya_sonu(env.now) - env.now
+                if math.isfinite(kalan):
+                    yield self._uyari | env.timeout(kalan)
+                else:
+                    yield self._uyari
                 self.bosta = False
                 continue
             s.talepler.remove(is_)
@@ -394,45 +515,87 @@ class _Salon:
             raise ValueError("secim_kurali: fifo | en_yakin | oncelikli")
         if set(dict(p.is_rolleri).values()) - set(ROLLER):
             raise ValueError(f"is_rolleri yalnızca {ROLLER} rollerini kullanabilir")
+        p.dogrula()
         self.p, self.seed = p, seed
         self.env = simpy.Environment()
         self.cizelge: list = []
         self.isler: list = []
         self.talepler: list[Is] = []
-        self.teknisyen = simpy.Resource(self.env, p.teknisyen_sayisi)
-        self.ekip = simpy.Resource(self.env, p.cozgu_ekibi)
-        self.renk_ekibi = simpy.Resource(self.env, max(1, p.renk_ekibi))
+        self.teknisyen = simpy.PriorityResource(self.env, p.teknisyen_sayisi)
+        self.ekip = simpy.PriorityResource(self.env, p.cozgu_ekibi)
+        self.renk_ekibi = simpy.PriorityResource(self.env, max(1, p.renk_ekibi))
+        if not p.destek_hafta_sonu:
+            for kaynak in (self.teknisyen, self.ekip, self.renk_ekibi):
+                for _ in range(kaynak.capacity):
+                    self.env.process(self._hafta_sonu_kapat(kaynak))
         n = p.tezgah_sayisi
         self.personel: list[_Personel] = []
-        self.rol_listesi: dict[str, list[_Personel]] = {}
-        for rol in ROLLER:
-            m = p.halfe_basina_tezgah if rol == "halfe" else p.telci_basina_tezgah
-            kisiler = [_Personel(self, rol, k, list(range(k * m, min(n, (k + 1) * m))))
-                       for k in range(p.kisi_sayisi(rol))]
-            self.rol_listesi[rol] = kisiler
-            self.personel += kisiler
-        self.yedekler = [_Personel(self, "yedek", k, []) for k in range(p.yedek_sayisi)] \
+        self.rol_listesi: dict[tuple[str, str | None], list[_Personel]] = {}
+        ekipler = tuple("ABC") if p.vardiya_ekipleri else (None,)
+        for ekip in ekipler:
+            for rol in ROLLER:
+                m = p.halfe_basina_tezgah if rol == "halfe" else p.telci_basina_tezgah
+                kisiler = [_Personel(self, rol, k, list(range(k * m, min(n, (k + 1) * m))), ekip)
+                           for k in range(p.kisi_sayisi(rol))]
+                self.rol_listesi[(rol, ekip)] = kisiler
+                self.personel += kisiler
+        self.yedekler = [_Personel(self, "yedek", k, [], ekip) for ekip in ekipler for k in range(p.yedek_sayisi)] \
             if p.mola_kapsama == "yedek" else []
         self.personel += self.yedekler
         self._kapsama = {o: self._kapsayanlari_bul(o) for o in self.personel}
+        self._vekil = {o: self._komsular(o) for o in self.personel}
+        self.kapsadiklari = {o: [x for x in self.personel if o in self._kapsama[x]] for o in self.personel}
+        self.vekili_oldugu = {o: [x for x in self.personel if o in self._vekil[x]] for o in self.personel}
         self.tezgahlar = [_Tezgah(self, i) for i in range(n)]
+
+    def destek_kapali(self) -> bool:
+        return not self.p.destek_hafta_sonu and self.p.hafta_sonu(self.env.now)
+
+    def _hafta_sonu_kapat(self, kaynak):
+        """Cumartesi 00:00 - pazartesi 00:00 arası kaynağın bir birimini tutar (en yüksek öncelik)."""
+        p, env = self.p, self.env
+        while True:
+            t = env.now
+            tarih = p.tarih(t)
+            gun_bas = t - (tarih.hour * 60 + tarih.minute + tarih.second / 60)
+            if tarih.weekday() >= 5:
+                bas = t
+            else:
+                bas = gun_bas + (5 - tarih.weekday()) * 1440
+            bit = gun_bas + (7 - tarih.weekday()) * 1440
+            if bas > env.now:
+                yield env.timeout(bas - env.now)
+            with kaynak.request(priority=0) as r:
+                yield r
+                if bit > env.now:
+                    yield env.timeout(bit - env.now)
+            yield env.timeout(1e-6)
+
+    def _komsular(self, o: _Personel) -> list[_Personel]:
+        if o.yedek:
+            return []
+        liste = self.rol_listesi[(o.rol, o.ekip)]
+        return [x for x in (liste[o.k - 1] if o.k > 0 else None, liste[o.k + 1] if o.k + 1 < len(liste) else None)
+                if x is not None]
 
     def _kapsayanlari_bul(self, o: _Personel) -> list[_Personel]:
         d = self.p.mola_kapsama
         if o.yedek or d == "yok":
             return []
         if d == "yedek":
-            return list(self.yedekler)
+            return [y for y in self.yedekler if y.ekip == o.ekip]
         if d == "komsu":
-            liste = self.rol_listesi[o.rol]
-            return [x for x in (liste[o.k - 1] if o.k > 0 else None, liste[o.k + 1] if o.k + 1 < len(liste) else None)
-                    if x is not None]
+            return self._komsular(o)
         diger = "telci" if o.rol == "halfe" else "halfe"       # capraz
         ilk = o.tezgahlar[0]
-        return [x for x in self.rol_listesi[diger] if ilk in x.tezgahlar][:1]
+        return [x for x in self.rol_listesi[(diger, o.ekip)] if ilk in x.tezgahlar][:1]
 
     def kapsayanlar(self, o: _Personel) -> list[_Personel]:
         return self._kapsama[o]
+
+    def vekiller(self, o: _Personel) -> list[_Personel]:
+        """Devamsız kişinin işine bakanlar: aynı ekip ve roldeki komşular."""
+        return self._vekil[o]
 
     def _alabilir(self, o: _Personel, t: Is, kume: set) -> bool:
         if (t.tezgah.i, t.rol) in kume:
@@ -444,7 +607,7 @@ class _Salon:
     def talep_ekle(self, is_: Is) -> None:
         self.talepler.append(is_)
         for o in self.personel:
-            if o.bosta and self._alabilir(o, is_, o.sorumlu()):
+            if o.bosta and o.aktif(self.env.now) and not o.devamsiz and self._alabilir(o, is_, o.sorumlu()):
                 o.uyandir()
 
     def is_sec(self, o: _Personel) -> Is | None:
@@ -467,7 +630,7 @@ class HaliSonuc:
     personel: pd.DataFrame
     cizelge: pd.DataFrame = field(repr=False)
     isler: pd.DataFrame = field(repr=False)
-    vardiya_uretim: pd.DataFrame = field(default=None, repr=False)   # tezgah, vardiya, m2
+    vardiya_uretim: pd.DataFrame = field(default=None, repr=False)   # tezgah, vardiya, tarih, harf, m2, atki
 
     @property
     def operator(self) -> pd.DataFrame:     # geriye dönük ad
@@ -485,17 +648,26 @@ def kos(p: HaliParam, seed: int) -> HaliSonuc:
     tz = []
     for t in s.tezgahlar:
         r = t.kayit.oranlar()
+        planli = 1 - r["kapali"]
         tz.append({"tezgah": t.ad, "marka": t.tanim.marka, "tarak": t.tanim.tarak, **r,
-                   "m2": t.m2, "m2_vardiya": t.m2 / vardiya_sayisi,
+                   "dokuma_planli": r["dokuma"] / planli if planli > 0 else 0.0,
+                   "m2": t.m2, "m2_vardiya": t.m2 / vardiya_sayisi, "atki": t.atki,
                    "ort_devir": t.devir_dk / t.dokuma_dk if t.dokuma_dk else 0.0,
-                   "top": t.top_sayisi, "kopus": t.kopus_sayisi, "renk_degisimi_sayisi": t.renk_sayisi,
+                   "top": t.top_sayisi, "kopus": t.kopus_sayisi,
+                   "kopus_100k": 1e5 * t.kopus_sayisi / t.atki if t.atki else 0.0,
+                   **{f"kopus_{k}": t.kopus_kod_sayisi.get(k, 0) for k in KOPUS_TURLERI},
+                   "renk_degisimi_sayisi": t.renk_sayisi,
                    "desen_sayisi": t.desen_sayisi, "ariza_sayisi": t.ariza_sayisi, "cozgu_sayisi": t.cozgu_sayisi})
     tz = pd.DataFrame(tz)
     pr = []
+    personel_saat = 0.0
     for o in s.personel:
-        r = o.kayit.oranlar()
+        r = o.kayit.oranlar(haric=PERSONEL_DISI)
+        saat = o.kayit.toplam(haric=PERSONEL_DISI) / 60
+        personel_saat += saat
         verimli = sum(r[d] for d in PERSONEL_DURUMLARI if PERSONEL_SINIF[d] == "Verimli iş")
-        pr.append({"personel": o.ad, "rol": o.rol, **r, "verimli_is": verimli, "doluluk": verimli + r["yurume"],
+        pr.append({"personel": o.ad, "rol": o.rol, "ekip": o.ekip or "", **r, "verimli_is": verimli,
+                   "doluluk": verimli + r["yurume"], "calisma_saat": saat,
                    "is_sayisi": o.is_sayisi, "tezgah_sayisi": len(o.tezgahlar)})
     pr = pd.DataFrame(pr)
     isler = pd.DataFrame(s.isler, columns=["tezgah", "tur", "rol", "talep", "baslama", "bitis", "personel",
@@ -505,22 +677,27 @@ def kos(p: HaliParam, seed: int) -> HaliSonuc:
     durduran = isler[isler["durdurur"]]
     toplam_m2 = float(tz["m2"].sum())
     dokuma_saat = sum(t.dokuma_dk for t in s.tezgahlar) / 60
+    toplam_atki = float(tz["atki"].sum())
+    kisi = p.personel_sayisi        # bir vardiyadaki personel
 
     ozet = {
         "m2_vardiya": toplam_m2 / vardiya_sayisi,
         "m2_vardiya_tezgah": toplam_m2 / vardiya_sayisi / p.tezgah_sayisi,
         "m2_gun": toplam_m2 / p.sure_gun,
         "tezgah_verimi": float(tz["dokuma"].mean()),
+        "dokuma_planli": float(tz["dokuma"].sum() / (1 - tz["kapali"]).sum()) if (tz["kapali"] < 1).any() else 0.0,
         "girisim": float(tz["personel_bekleme"].mean()),
-        "m2_personel_saat": toplam_m2 / (len(pr) * olcum_saat),
+        "m2_personel_saat": toplam_m2 / personel_saat if personel_saat else 0.0,
         "ort_bekleme_dk": float(durduran["bekleme"].mean()) if len(durduran) else 0.0,
         "kopus_dokuma_saati": float(tz["kopus"].sum() / dokuma_saat) if dokuma_saat else 0.0,
+        "kopus_100k": 1e5 * float(tz["kopus"].sum()) / toplam_atki if toplam_atki else 0.0,
         "top_vardiya": float(tz["top"].sum() / vardiya_sayisi),
         "ort_yorgunluk": float(isler["yorgunluk"].mean()) if len(isler) else 1.0,
         "ort_ogrenme": float(isler["ogrenme"].mean()) if len(isler) else 1.0,
-        "personel_sayisi": len(pr),
-        "halfe_sayisi": int((pr["rol"] == "halfe").sum()),
-        "telci_sayisi": int((pr["rol"] == "telci").sum()),
+        "personel_sayisi": kisi,
+        "kadro": kisi * p.ekip_sayisi,
+        "halfe_sayisi": p.kisi_sayisi("halfe"),
+        "telci_sayisi": p.kisi_sayisi("telci"),
     }
     for rol, onek in ROL_ONEK.items():
         g = pr[pr["rol"] == rol]
@@ -532,6 +709,13 @@ def kos(p: HaliParam, seed: int) -> HaliSonuc:
         ozet[f"tz:{d}"] = float(tz[d].mean())
     cizelge = pd.DataFrame(s.cizelge, columns=["kaynak", "bas", "bit", "durum"])
     n_v = int(round(vardiya_sayisi))
-    vu = pd.DataFrame([(t.ad, v + 1, t.m2_vardiyalar.get(v, 0.0)) for t in s.tezgahlar for v in range(n_v)],
-                      columns=["tezgah", "vardiya", "m2"])
+    satir = []
+    for v in range(n_v):
+        t0 = p.isinma_dk + v * p.vardiya_dk
+        tarih, harf = p.tarih(t0), p.vardiya_harf(t0)
+        gun = (tarih - timedelta(days=1) if harf == "C" else tarih).date()   # C vardiyası önceki günün gecesi
+        for t in s.tezgahlar:
+            m2 = t.m2_vardiyalar.get(v, 0.0)
+            satir.append((t.ad, v + 1, gun.isoformat(), harf, m2))
+    vu = pd.DataFrame(satir, columns=["tezgah", "vardiya", "tarih", "harf", "m2"])
     return HaliSonuc(ozet, tz, pr, cizelge, isler, vu)

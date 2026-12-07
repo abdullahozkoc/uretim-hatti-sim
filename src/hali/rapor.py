@@ -29,9 +29,11 @@ RENK = {
     "atki_kopusu": "#eda100", "cozgu_degisimi": "#e87ba4", "cozgu_kopusu": "#008300",
     "ayar": "#6250d6", "ariza": "#e34948", "renk_degisimi": "#1f2d5c",
     "besleme": "#9c6b30", "kontrol": "#5b8fd1", "yurume": "#0e6e6e", "gozetim": "#b5b3ad", "mola": "#dcdad5",
+    "destek_bekleme": "#f2a7a0", "planli_durus": "#8a8780", "kapali": "#4a4944",
+    "vardiya_disi": "#ffffff", "devamsiz": "#c9a0dc", "kisisel": "#dcdad5",
 }
 TEZGAH_SIRA = ("dokuma", "personel_bekleme", "top_indirme", "atki_kopusu", "cozgu_degisimi",
-               "cozgu_kopusu", "ayar", "renk_degisimi", "ariza")
+               "cozgu_kopusu", "besleme", "ayar", "renk_degisimi", "destek_bekleme", "ariza", "planli_durus", "kapali")
 PERSONEL_SIRA = ("kontrol", "besleme", "top_indirme", "atki_kopusu", "cozgu_kopusu", "ayar", "renk_degisimi",
                  "yurume", "gozetim", "mola")
 OPERATOR_SIRA = PERSONEL_SIRA
@@ -70,11 +72,15 @@ def zaman_cizelgesi(sonuc, bas: float, sure: float, yol: Path) -> None:
     c = sonuc.cizelge
     c = c[(c["bit"] > bas) & (c["bas"] < bas + sure)].copy()
     c["durum"] = c["durum"].replace({"kisisel": "mola"})
+    # bu vardiyada çalışan ekip (vardiya dışı olmayan kişiler)
+    disi = set(c[c["durum"] == "vardiya_disi"]["kaynak"]) - set(c[c["durum"] != "vardiya_disi"]["kaynak"])
+    pr = sonuc.personel[~sonuc.personel["personel"].isin(disi)]
+    c = c[~c["kaynak"].isin(disi)]
     kaynaklar = []
-    for t, o, tl in zip(sonuc.tezgah["tezgah"], sonuc.personel.query("rol=='halfe'")["personel"],
-                        sonuc.personel.query("rol=='telci'")["personel"]):
+    for t, o, tl in zip(sonuc.tezgah["tezgah"], pr.query("rol=='halfe'")["personel"],
+                        pr.query("rol=='telci'")["personel"]):
         kaynaklar += [t, o, tl]
-    kaynaklar = list(dict.fromkeys(kaynaklar + list(sonuc.tezgah["tezgah"]) + list(sonuc.personel["personel"])))
+    kaynaklar = list(dict.fromkeys(kaynaklar + list(sonuc.tezgah["tezgah"]) + list(pr["personel"])))
     fig, ax = plt.subplots(figsize=(12, 0.32 * len(kaynaklar) + 1.8))
     for y, k in enumerate(kaynaklar):
         g = c[c["kaynak"] == k]
@@ -281,7 +287,8 @@ def main(n: int = 20) -> None:
 ## Tezgâhlar
 
 {_md(p.tezgah_tablosu()[["Tezgâh", "Marka", "Tarak (10 cm)", "En (m)", "Renk", "Tarak sayısı",
-                          "Sıra (10 cm)", "Devir (/dk)", "Ort. m²/saat (kesintisiz)"]])}
+                          "Kalite", "Hav sırası (10 cm)", "Örgü", "Devir (atkı/dk)",
+                          "Ort. m²/saat (kesintisiz, çift yüz)"]])}
 
 ![Tezgâh üretimi](tezgah_uretim.png)
 

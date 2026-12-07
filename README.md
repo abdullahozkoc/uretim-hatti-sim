@@ -83,8 +83,13 @@ tezgâh başına bir dağılımdır. Renk değişimini çoğunlukla ayrı bir ek
 (herkes aynı anda / ayrı ayrı) ve molada işe kimin baktığı seçilir; yorgunluk (iş süresi son
 moladan beri geçen saatle uzar) ve yeni personel için öğrenme eğrisi (Wright) modeldedir.
 
+m² KARMEN ile aynı formülle hesaplanır: atkı ÷ atkı sıklığı × tezgâh eni × örgü katsayısı (çift yüz;
+örgü katsayısı kaliteye bağlı). Kopuşlar KARMEN'in altı türüyle 100 bin atkı başına tanımlıdır.
+Takvim gerçektir (A 08-16, B 16-24, C 00-08, pazar dahil), her vardiyanın ayrı ekibi vardır ve
+tezgâhlara ileri tarihli durdurma (kapalı, bakım, iş yok ...) girilebilir.
+
 Tezgâh bilgileri ve personel düzeni fabrikadan gelir (`FABRİKA`); devir, sıra sıklığı, kopuş,
-süreler ve olasılıklar `VARSAYIM`dır ve iş etüdü ölçümleriyle (`ÖLÇÜM`) değiştirilir.
+süreler ve olasılıklar `VARSAYIM`dır ve iş etüdü ölçümleriyle (`ÖLÇÜM`) ya da KARMEN verisiyle değiştirilir.
 Tasarım ve formlar: [docs/hali_tasarim.md](docs/hali_tasarim.md).
 
 ```bash
@@ -97,23 +102,23 @@ python -m src.hali.is_etudu analiz --kayit-saat 120  # formları analiz et, para
 
 ![Halı paneli](docs/hali_panel.png)
 
-Varsayımsal parametrelerle (20 replikasyon × 7 gün), H0'a göre:
+Varsayımsal parametrelerle (20 replikasyon × 7 gün), H0'a göre. Personel, bir vardiyadaki kişi sayısıdır (A, B ve C vardiyalarının ayrı ekipleri var):
 
 | Senaryo | Personel | Salon m²/vardiya | Dokuma oranı | Personel bekleme | Δ % |
 |---|---|---|---|---|---|
-| H0 Temel: tezgâh başına 1 halfe + 1 telci, herkes aynı anda molada | 28 | 2351 ± 9 | %70,9 | %7,7 | - |
-| H1 Ayrı ayrı mola, komşu aynı rol bakar | 28 | 2473 ± 11 | %74,6 | %2,7 | +5,2 |
-| H2 Ayrı ayrı mola, halfe ve telci birbirine bakar | 28 | 2478 ± 10 | %74,7 | %2,5 | +5,4 |
-| H3 Ayrı ayrı mola, yedek personel bakar | 30 | 2461 ± 10 | %74,2 | %3,0 | +4,7 |
-| H4 1 telci / 2 tezgâh | 21 | 2316 ± 10 | %69,8 | %9,1 | −1,5 |
-| H5 1 halfe / 2 tezgâh | 21 | 2285 ± 10 | %68,9 | %10,2 | −2,8 |
-| H6 1 telci / 2 tezgâh + ayrı mola, birbirine bakar | 21 | 2401 ± 11 | %72,4 | %5,6 | +2,1 |
-| H8 Renk değişimi %40 kısa (SMED) | 28 | 2413 ± 8 | %72,7 | %8,0 | +2,6 |
-| H9 Kopuşlar %30 az | 28 | 2460 ± 12 | %74,2 | %6,2 | +4,7 |
-| H12 Telci, halfenin atkı kopuşu ve kontrolüne yardım eder | 28 | 2373 ± 10 | %71,6 | %6,7 | +0,9 |
-| H13 Yorgunluk yok | 28 | 2357 ± 10 | %71,1 | %7,8 | +0,3 |
-| H14 Yorgunluk iki kat (saatte %6) | 28 | 2340 ± 10 | %70,5 | %7,8 | −0,5 |
-| H15 4 yeni halfe (öğrenme eğrisi, 7 gün ortalaması) | 28 | 2290 ± 9 | %68,9 | %8,1 | −2,6 |
+| H0 Temel: tezgâh başına 1 halfe + 1 telci, herkes aynı anda molada | 28 | 2313 ± 12 | %70,9 | %7,7 | - |
+| H1 Ayrı ayrı mola, komşu aynı rol bakar | 28 | 2441 ± 12 | %74,9 | %2,6 | +5,6 |
+| H2 Ayrı ayrı mola, halfe ve telci birbirine bakar | 28 | 2448 ± 10 | %75,1 | %2,4 | +5,9 |
+| H3 Ayrı ayrı mola, yedek personel bakar | 30 | 2425 ± 12 | %74,4 | %2,9 | +4,9 |
+| H4 1 telci / 2 tezgâh | 21 | 2282 ± 12 | %70,0 | %9,1 | −1,3 |
+| H5 1 halfe / 2 tezgâh | 21 | 2254 ± 13 | %69,1 | %10,2 | −2,5 |
+| H6 1 telci / 2 tezgâh + ayrı mola, birbirine bakar | 21 | 2366 ± 12 | %72,7 | %5,5 | +2,3 |
+| H8 Renk değişimi %40 kısa (SMED) | 28 | 2381 ± 7 | %73,0 | %7,9 | +3,0 |
+| H9 Kopuşlar %30 az | 28 | 2430 ± 10 | %74,5 | %6,2 | +5,1 |
+| H12 Telci, halfenin atkı kopuşu ve kontrolüne yardım eder | 28 | 2341 ± 11 | %71,8 | %6,7 | +1,2 |
+| H13 Yorgunluk yok | 28 | 2324 ± 11 | %71,3 | %7,6 | +0,5 |
+| H14 Yorgunluk iki kat (saatte %6) | 28 | 2304 ± 11 | %70,6 | %7,8 | −0,4 |
+| H15 4 yeni halfe (öğrenme eğrisi, 7 gün ortalaması) | 28 | 2286 ± 10 | %70,0 | %7,9 | −1,1 |
 
 Tam tablo, telci/halfe atama eğrileri, yorgunluk ve öğrenme grafikleri ve sanal iş örneklemesi: [results/hali/rapor.md](results/hali/rapor.md).
 Bu sayılar yalnızca yöntemi gösterir; ölçümle güncellenmeden karar için kullanılmamalıdır.
@@ -183,7 +188,7 @@ src/
   hali/             # halı dokuma salonu: parametre, model, senaryo, is_etudu, rapor
 app/panel.py        # Streamlit arayüzü (seri hat)
 app/hali_panel.py   # Streamlit arayüzü (halı dokuma + iş etüdü)
-tests/              # test_mm1, test_hat, test_deney, test_panel, test_hali, test_hali_panel
+tests/              # test_mm1, test_hat, test_deney, test_panel, test_hali, test_hali_karmen, test_hali_panel
 results/            # üretilen tablolar ve grafikler
 data/               # gerçek veri (git'e eklenmez); data/hali/is_etudu/ form şablonları
 ```
