@@ -162,6 +162,7 @@ class _Tezgah:
         self.dokuma_dk = 0.0
         self.devir_dk = 0.0                # devir × dokuma dk (ağırlıklı ortalama için)
         self.m2_vardiyalar: dict[int, float] = {}
+        self.atki_vardiyalar: dict[int, float] = {}
         self._aktif = None
         env.process(self.calis())
 
@@ -187,6 +188,7 @@ class _Tezgah:
                 v = int((t - p.isinma_dk) // p.vardiya_dk)
                 son = min(t1, p.isinma_dk + (v + 1) * p.vardiya_dk)
                 self.m2_vardiyalar[v] = self.m2_vardiyalar.get(v, 0.0) + (son - t) * m2_dk
+                self.atki_vardiyalar[v] = self.atki_vardiyalar.get(v, 0.0) + (son - t) * devir
                 t = son
 
     def kapat(self) -> None:
@@ -715,7 +717,7 @@ def kos(p: HaliParam, seed: int) -> HaliSonuc:
         tarih, harf = p.tarih(t0), p.vardiya_harf(t0)
         gun = (tarih - timedelta(days=1) if harf == "C" else tarih).date()   # C vardiyası önceki günün gecesi
         for t in s.tezgahlar:
-            m2 = t.m2_vardiyalar.get(v, 0.0)
-            satir.append((t.ad, v + 1, gun.isoformat(), harf, m2))
-    vu = pd.DataFrame(satir, columns=["tezgah", "vardiya", "tarih", "harf", "m2"])
+            satir.append((t.ad, v + 1, gun.isoformat(), harf, t.m2_vardiyalar.get(v, 0.0),
+                          t.atki_vardiyalar.get(v, 0.0)))
+    vu = pd.DataFrame(satir, columns=["tezgah", "vardiya", "tarih", "harf", "m2", "atki"])
     return HaliSonuc(ozet, tz, pr, cizelge, isler, vu)

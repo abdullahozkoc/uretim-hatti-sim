@@ -157,3 +157,13 @@ def test_json_kalite_ve_durdurma_gidis_donus(tmp_path):
                                             (kalite("Q2", 60), 0.3)), kopus_100k=(("K01", 30.0),))
     p.kaydet(tmp_path / "p.json")
     assert HaliParam.yukle(tmp_path / "p.json") == p
+
+
+def test_vardiya_uretimi_atki_icerir():
+    """KARMEN ile vardiya vardiya sınamada sapma atkı ve m²/atkı diye ayrılabilsin."""
+    from src.hali.model import kos
+    from src.hali.parametre import HaliParam
+    r = kos(HaliParam(sure_gun=1.0), 1)
+    vu = r.vardiya_uretim
+    assert "atki" in vu.columns
+    assert abs(vu["atki"].sum() - r.tezgah["atki"].sum()) < 1e-6 * max(1.0, r.tezgah["atki"].sum())
