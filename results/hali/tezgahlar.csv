@@ -1,15 +1,15 @@
-Tezgâh,Marka,Tarak (10 cm),En (m),Renk,Tarak sayısı,Sıra (10 cm),Devir (/dk),Ort. m²/saat (kesintisiz),Kopuş çarpanı,Kaynak,Sıra kaynağı,Devir kaynağı
-T01,Schönherr,42,5.0,8,2100,63,"Üçgen(70, 85, 100)",40.5,1.05,FABRİKA,VARSAYIM,VARSAYIM
-T02,Van De Wiele,42,4.0,7,1680,63,"Üçgen(70, 85, 100)",32.4,1.0,FABRİKA,VARSAYIM,VARSAYIM
-T03,Van De Wiele,42,4.0,7,1716,63,"Üçgen(70, 85, 100)",32.4,1.0,FABRİKA,VARSAYIM,VARSAYIM
-T04,Van De Wiele,42,4.0,7,1716,63,"Üçgen(70, 85, 100)",32.4,1.0,FABRİKA,VARSAYIM,VARSAYIM
-T05,Van De Wiele,42,4.0,7,1680,63,"Üçgen(70, 85, 100)",32.4,1.0,FABRİKA,VARSAYIM,VARSAYIM
-T06,Schönherr,50,4.0,6,2000,75,"Üçgen(70, 85, 100)",27.2,0.982,FABRİKA,VARSAYIM,VARSAYIM
-T07,Schönherr,50,4.0,8,2000,75,"Üçgen(70, 85, 100)",27.2,1.082,FABRİKA,VARSAYIM,VARSAYIM
-T08,Schönherr,50,4.0,8,2000,75,"Üçgen(70, 85, 100)",27.2,1.082,FABRİKA,VARSAYIM,VARSAYIM
-T09,Van De Wiele-Schönherr,50,4.0,8,2000,75,"Üçgen(70, 85, 100)",27.2,1.082,FABRİKA,VARSAYIM,VARSAYIM
-T10,Van De Wiele,50,4.0,8,2020,75,"Üçgen(70, 85, 100)",27.2,1.082,FABRİKA,VARSAYIM,VARSAYIM
-T11,Schönherr,70,4.0,8,2800,105,"Üçgen(70, 85, 100)",19.4,1.162,FABRİKA,VARSAYIM,VARSAYIM
-T12,Van De Wiele,50,4.0,8,2000,75,"Üçgen(70, 85, 100)",27.2,1.082,FABRİKA,VARSAYIM,VARSAYIM
-T13,Van De Wiele,42,4.0,7,1680,63,"Üçgen(70, 85, 100)",32.4,1.0,FABRİKA,VARSAYIM,VARSAYIM
-T14,Van De Wiele,42,4.0,7,1680,63,"Üçgen(70, 85, 100)",32.4,1.0,FABRİKA,VARSAYIM,VARSAYIM
+Tezgâh,Marka,Tarak (10 cm),En (m),Renk,Tarak sayısı,Kalite,Hav sırası (10 cm),Örgü,Örgü katsayısı,Devir (atkı/dk),"Ort. m²/saat (kesintisiz, çift yüz)",Kopuş /100 bin atkı,Kaynak,Kalite kaynağı,Devir kaynağı
+T01,Schönherr,42,5.0,8,2100,T01-varsayılan,63.0,1/2V,1.0,"Üçgen(70, 85, 100)",40.5,72.0,FABRİKA,VARSAYIM,VARSAYIM
+T02,Van De Wiele,42,4.0,7,1680,T02-varsayılan,63.0,1/2V,1.0,"Üçgen(70, 85, 100)",32.4,68.6,FABRİKA,VARSAYIM,VARSAYIM
+T03,Van De Wiele,42,4.0,7,1716,T03-varsayılan,63.0,1/2V,1.0,"Üçgen(70, 85, 100)",32.4,68.6,FABRİKA,VARSAYIM,VARSAYIM
+T04,Van De Wiele,42,4.0,7,1716,T04-varsayılan,63.0,1/2V,1.0,"Üçgen(70, 85, 100)",32.4,68.6,FABRİKA,VARSAYIM,VARSAYIM
+T05,Van De Wiele,42,4.0,7,1680,T05-varsayılan,63.0,1/2V,1.0,"Üçgen(70, 85, 100)",32.4,68.6,FABRİKA,VARSAYIM,VARSAYIM
+T06,Schönherr,50,4.0,6,2000,T06-varsayılan,75.0,1/2V,1.0,"Üçgen(70, 85, 100)",27.2,67.4,FABRİKA,VARSAYIM,VARSAYIM
+T07,Schönherr,50,4.0,8,2000,T07-varsayılan,75.0,1/2V,1.0,"Üçgen(70, 85, 100)",27.2,74.2,FABRİKA,VARSAYIM,VARSAYIM
+T08,Schönherr,50,4.0,8,2000,T08-varsayılan,75.0,1/2V,1.0,"Üçgen(70, 85, 100)",27.2,74.2,FABRİKA,VARSAYIM,VARSAYIM
+T09,Van De Wiele-Schönherr,50,4.0,8,2000,T09-varsayılan,75.0,1/2V,1.0,"Üçgen(70, 85, 100)",27.2,74.2,FABRİKA,VARSAYIM,VARSAYIM
+T10,Van De Wiele,50,4.0,8,2020,T10-varsayılan,75.0,1/2V,1.0,"Üçgen(70, 85, 100)",27.2,74.2,FABRİKA,VARSAYIM,VARSAYIM
+T11,Schönherr,70,4.0,8,2800,T11-varsayılan,105.0,1/3V,0.667,"Üçgen(70, 85, 100)",13.0,79.7,FABRİKA,VARSAYIM,VARSAYIM
+T12,Van De Wiele,50,4.0,8,2000,T12-varsayılan,75.0,1/2V,1.0,"Üçgen(70, 85, 100)",27.2,74.2,FABRİKA,VARSAYIM,VARSAYIM
+T13,Van De Wiele,42,4.0,7,1680,T13-varsayılan,63.0,1/2V,1.0,"Üçgen(70, 85, 100)",32.4,68.6,FABRİKA,VARSAYIM,VARSAYIM
+T14,Van De Wiele,42,4.0,7,1680,T14-varsayılan,63.0,1/2V,1.0,"Üçgen(70, 85, 100)",32.4,68.6,FABRİKA,VARSAYIM,VARSAYIM

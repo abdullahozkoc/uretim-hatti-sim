@@ -18,7 +18,7 @@ import streamlit as st  # noqa: E402
 from src.analiz import guven_araligi  # noqa: E402
 from src.hali import is_etudu as ie  # noqa: E402
 from src.hali.model import ETIKET, PERSONEL_SINIF, kos  # noqa: E402
-from src.hali.parametre import HaliParam  # noqa: E402
+from src.hali.parametre import KOPUS_TURLERI, HaliParam  # noqa: E402
 from src.hali.rapor import PERSONEL_SIRA, RENK, TEZGAH_SIRA  # noqa: E402
 from src.hali.senaryo import SENARYOLAR, atama_egrisi, karsilastir, replikasyon, senaryo_param  # noqa: E402
 
@@ -62,8 +62,9 @@ def _deneyim(mevcut, adet):
     for i in range(1, 15):
         if len(liste) >= adet:
             break
-        if f"H{i:02d}" not in adlar:
-            liste.append((f"H{i:02d}", 0))
+        ad = f"H{i:02d}-A"          # A vardiyası ekibinden
+        if ad not in adlar:
+            liste.append((ad, 0))
     return tuple(liste)
 
 
@@ -103,8 +104,9 @@ with sb.expander("Yorgunluk ve öğrenme"):
 with sb.expander("Tezgâh ve kopuşlar"):
     devir_k = st.slider("Devir çarpanı (tüm tezgâhlar)", 0.7, 1.3, 1.0, 0.05,
                         help="Her tezgâhın devir dağılımını ölçekler")
-    atki = st.slider("Atkı kopuşu (/dokuma saati)", 0.0, 6.0, float(round(taban.atki_kopus_saat, 2)), 0.1)
-    cozgu = st.slider("Çözgü/hav kopuşu (/dokuma saati)", 0.0, 6.0, float(round(taban.cozgu_kopus_saat, 2)), 0.1)
+    _grup = {g: sum(v for k, v in taban.kopus_100k if KOPUS_TURLERI[k][1] == g) for g in ("atki_kopusu", "cozgu_kopusu")}
+    atki = st.slider("Atkı/jüt/diğer kopuşu (/100 bin atkı)", 0.0, 150.0, float(round(_grup["atki_kopusu"], 1)), 1.0)
+    cozgu = st.slider("Çözgü/hav/gücü kopuşu (/100 bin atkı)", 0.0, 150.0, float(round(_grup["cozgu_kopusu"], 1)), 1.0)
 with sb.expander("Renk değişimi ve bakım"):
     renk_ol = st.slider("Topta renk değişimi olasılığı", 0.0, 1.0, float(taban.renk_degisim_olasiligi), 0.05)
     renk_ekip = st.slider("Renk ekibi sayısı", 1, 4, taban.renk_ekibi)
@@ -118,9 +120,12 @@ p = replace(taban, halfe_basina_tezgah=opt, telci_basina_tezgah=tlt, mola_zamani
             yorgunluk_gece_ek=gece, ogrenme_orani=ogr, ogrenme_standart_tekrar=std,
             deneyim=_deneyim(taban.deneyim, yeni), secim_kurali=kural,
             tezgahlar=tuple(replace(t, devir=t.devir.olcekle(devir_k)) for t in taban.tezgahlar),
-            atki_kopus_saat=atki, cozgu_kopus_saat=cozgu, renk_degisim_olasiligi=renk_ol, renk_ekibi=renk_ekip,
+            renk_degisim_olasiligi=renk_ol, renk_ekibi=renk_ekip,
             renk_ekip_payi=renk_pay, renk_degisim=taban.renk_degisim.olcekle(renk_k),
             ariza_mtbf_saat=float(mtbf), teknisyen_sayisi=tek, sure_gun=float(gun))
+for _g, _yeni in (("atki_kopusu", atki), ("cozgu_kopusu", cozgu)):
+    if _grup[_g] > 0 and abs(_yeni - _grup[_g]) > 1e-9:
+        p = p.kopus_olcekle(_yeni / _grup[_g], _g)
 
 # ------------------------------------------------------------------- koşu
 st.title("Halı Dokuma Salonu Simülasyonu")
@@ -190,11 +195,14 @@ with sek[1]:
     cz["Durum"] = cz["durum"].map(ETK)
     sira = list(dict.fromkeys(TEZGAH_SIRA + PERSONEL_SIRA))
     kaynaklar = []
-    ops = list(ornek.personel.query("rol=='halfe'")["personel"])
-    tls = list(ornek.personel.query("rol=='telci'")["personel"])
+    _disi = set(cz[cz["durum"] == "vardiya_disi"]["kaynak"]) - set(cz[cz["durum"] != "vardiya_disi"]["kaynak"])
+    cz = cz[~cz["kaynak"].isin(_disi)]
+    _pr = ornek.personel[~ornek.personel["personel"].isin(_disi)]
+    ops = list(_pr.query("rol=='halfe'")["personel"])
+    tls = list(_pr.query("rol=='telci'")["personel"])
     for i, t in enumerate(ornek.tezgah["tezgah"]):
         kaynaklar += [t] + ([ops[i]] if i < len(ops) else []) + ([tls[i]] if i < len(tls) else [])
-    kaynaklar = list(dict.fromkeys(kaynaklar + list(ornek.personel["personel"])))
+    kaynaklar = list(dict.fromkeys(kaynaklar + list(_pr["personel"])))
     st.altair_chart(alt.Chart(cz).mark_bar().encode(
         x=alt.X("bas:Q", title="vardiya içi dakika", scale=alt.Scale(domain=[0, p.vardiya_dk])), x2="bit:Q",
         y=alt.Y("kaynak:N", sort=kaynaklar, title=None, axis=alt.Axis(labelOverlap=False)),

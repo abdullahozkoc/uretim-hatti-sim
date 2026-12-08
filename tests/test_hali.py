@@ -7,7 +7,7 @@ import pytest
 
 from src.hali import is_etudu as ie
 from src.hali.model import PERSONEL_DURUMLARI, TEZGAH_DURUMLARI, kos
-from src.hali.parametre import HaliParam, fabrika_tezgahlari, sabit, ucgen
+from src.hali.parametre import HaliParam, fabrika_tezgahlari, m2_cift_yuz, sabit, ucgen
 from src.hali.senaryo import SENARYOLAR, karsilastir, replikasyon, senaryo_param
 
 KISA = HaliParam(sure_gun=1.0)
@@ -38,14 +38,14 @@ def test_durum_oranlari_bire_toplanir():
 
 
 def test_kesintisiz_dokuma_analitik_uretim():
-    """Kopuş, arıza, besleme, kontrol, top ve çözgü sonu yoksa üretim = hız × süre × en × yüz."""
+    """Kopuş, arıza, besleme, kontrol, top ve çözgü sonu yoksa m² = atkı ÷ sıklık × en × örgü katsayısı."""
     tz = tuple(replace(t, devir=sabit(90)) for t in fabrika_tezgahlari())
-    p = replace(KISA, tezgahlar=tz, atki_kopus_saat=0, cozgu_kopus_saat=0, ariza_mtbf_saat=0,
+    p = replace(KISA, tezgahlar=tz, kopus_100k=(), ariza_mtbf_saat=0,
                 besleme_aralik=sabit(1e9), kontrol_aralik=sabit(1e9), cozgu_uzunlugu_m=1e9,
                 top_uzunlugu=sabit(1e9))
     r = kos(p, 1)
     assert r.ozet["tezgah_verimi"] == pytest.approx(1.0)
-    beklenen = sum(90 / (t.sira_10cm * 10 * p.atki_sistemi) * 480 * t.en_m * 2 for t in tz)
+    beklenen = sum(m2_cift_yuz(90 * 480, t.ana_kalite.siklik_m, t.en_m, t.ana_kalite.orgu_katsayisi) for t in tz)
     assert r.ozet["m2_vardiya"] == pytest.approx(beklenen, rel=1e-9)
 
 
@@ -114,14 +114,14 @@ def test_yorgunluk_uretimi_dusurur():
 
 
 def test_ogrenme_egrisi_yeni_halfede_azalir():
-    r = kos(replace(KISA, deneyim=(("H01", 0),)), 1)
+    r = kos(replace(KISA, deneyim=(("H01-A", 0),)), 1)
     i = r.isler
-    yeni = i[i["personel"] == "H01"].sort_values("baslama")
-    eski = i[i["personel"] == "H02"]
+    yeni = i[i["personel"] == "H01-A"].sort_values("baslama")
+    eski = i[i["personel"] == "H02-A"]
     assert (eski["ogrenme"] == 1.0).all()
     assert yeni["ogrenme"].iloc[0] > 1.0
     assert yeni["ogrenme"].iloc[-1] < yeni["ogrenme"].iloc[0]
-    deneyimli = kos(replace(KISA, deneyim=(("H01", 10_000),)), 1)
+    deneyimli = kos(replace(KISA, deneyim=(("H01-A", 10_000),)), 1)
     assert (deneyimli.isler["ogrenme"] == 1.0).all()
 
 
@@ -151,7 +151,7 @@ def test_json_gidis_donus(tmp_path):
     q = HaliParam.yukle(yol)
     assert q == p
     assert q.kaynak("atki_mudahale").startswith("ÖLÇÜM")
-    assert q.kaynak("atki_kopus_saat") == "VARSAYIM"
+    assert q.kaynak("kopus_100k") == "VARSAYIM"
     assert q.tezgahlar[2].devir.kaynak == "ÖLÇÜM: test"
 
 
@@ -195,14 +195,18 @@ def test_olcumler_parametreye_yazilir():
     tablo = ie.zaman_etudu_analiz(zaman)
     kopus = pd.DataFrame({"tezgah": "T01", "tur": ["atki"] * 30, "durus_dk": np.arange(30) * 30.0,
                           "mudahale_bas_dk": np.arange(30) * 30.0 + 2, "bitis_dk": np.arange(30) * 30.0 + 3})
-    ka = ie.kopus_analiz(kopus, dokuma_saati=15)
+    ka = ie.kopus_analiz(kopus, dokuma_saati=15, atki_dk=80)
     assert ka.loc[0, "saat_basina"] == pytest.approx(2.0)
+    assert ka.loc[0, "atki_100k"] == pytest.approx(2.0 / 4800 * 1e5)
     devir = pd.DataFrame({"tezgah": "T05", "devir": rng.normal(80, 4, 40)})
     renk = pd.DataFrame({"durus_dk": [0, 100], "ekip_gelis_dk": [10, 0], "bitis_dk": [90, 180],
                          "yapan": ["ekip", "halfe"]})
     p = ie.parametreleri_guncelle(HaliParam(), zaman=tablo, kopus=ka, devir=ie.devir_analiz(devir),
                                   renk=ie.renk_analiz(renk))
-    assert p.atki_kopus_saat == pytest.approx(2.0)
+    atki_grubu = sum(v for k, v in p.kopus_100k if k in ("K01", "K02", "K05"))
+    assert atki_grubu == pytest.approx(2.0 / 4800 * 1e5, rel=1e-3)
+    assert dict(p.kopus_100k)["K03"] == dict(HaliParam().kopus_100k)["K03"]       # çözgü grubu ölçülmedi
+    assert p.kaynak("kopus_100k").startswith("ÖLÇÜM")
     assert p.kaynak("atki_mudahale").startswith("ÖLÇÜM")
     assert p.kaynak("cozgu_mudahale") == "VARSAYIM"
     assert p.renk_ekip_payi == 0.5
@@ -214,7 +218,7 @@ def test_ornek_saha_verisi_ve_analiz(tmp_path):
     ie.ornek_saha_verisi(tmp_path, gun=1.0)
     p, rapor = ie.analiz_et(tmp_path, kayit_saat=24, n_model=2)
     assert "Doğrulama: m²/vardiya" in rapor and "Zaman etüdü" in rapor
-    assert p.kaynak("cozgu_kopus_saat").startswith("ÖLÇÜM")
+    assert p.kaynak("kopus_100k").startswith("ÖLÇÜM")
 
 
 def test_form_sablonlari_okunur():
