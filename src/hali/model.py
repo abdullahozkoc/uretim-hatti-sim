@@ -40,6 +40,7 @@ Yorgunluk: iş süresi, son moladan bu yana geçen saatle doğrusal uzar
 """
 from __future__ import annotations
 
+import bisect
 import math
 from datetime import timedelta
 from dataclasses import dataclass, field
@@ -137,7 +138,10 @@ class _Tezgah:
         self.r_kopus, self.r_sure = _akis(salon.seed, 1, i), _akis(salon.seed, 2, i)
         self.r_siparis, self.r_ariza = _akis(salon.seed, 3, i), _akis(salon.seed, 4, i)
         self.r_besleme, self.r_devir = _akis(salon.seed, 5, i), _akis(salon.seed, 6, i)
-        self.kalite = self.tanim.kalite_sec(self.r_siparis)
+        adlar = {k.ad: k for k, _ in self.tanim.kaliteler}
+        self.kalite_plani = sorted((p.dakika(b), adlar[k]) for t, b, k in p.kalite_plani if t == self.ad and k in adlar)
+        self._plan_dk = [d for d, _ in self.kalite_plani]
+        self.kalite = self._plandaki_kalite(0.0) or self.tanim.kalite_sec(self.r_siparis)
         self.devir = (self.kalite.devir or self.tanim.devir).ornek(self.r_devir)
         self.kopus = p.kopus_oranlari(self.tanim)                    # kod -> /100 bin atkı
         self._kodlar = tuple(self.kopus)
@@ -227,10 +231,30 @@ class _Tezgah:
             while self.durdurmalar and self.durdurmalar[0][1] <= env.now:
                 self.durdurmalar.pop(0)
 
+    def _plandaki_kalite(self, an: float):
+        """Kalite planında `an` dakikasında dokunan kalite (plan yoksa ya da plan başlamadıysa None)."""
+        if not self._plan_dk:
+            return None
+        i = bisect.bisect_right(self._plan_dk, an) - 1
+        return self.kalite_plani[max(i, 0)][1]
+
+    def _sonraki_plan(self, an: float) -> float:
+        """Kalite planındaki bir sonraki değişime kalan dakika (yoksa sonsuz)."""
+        if not self._plan_dk:
+            return math.inf
+        i = bisect.bisect_right(self._plan_dk, an)
+        return self._plan_dk[i] - an if i < len(self._plan_dk) else math.inf
+
+    def _plan_kalite_degisti(self) -> None:
+        k = self._plandaki_kalite(self.s.env.now)
+        if k is not None and k is not self.kalite:
+            self.kalite = k
+            self.devir = (k.devir or self.tanim.devir).ornek(self.r_devir)
+
     def _yeni_top(self) -> None:
         p, tz = self.s.p, self.tanim
         self.kalan_top = p.top_uzunlugu.ornek(self.r_siparis)
-        self.kalite = tz.kalite_sec(self.r_siparis)
+        self.kalite = self._plandaki_kalite(self.s.env.now) or tz.kalite_sec(self.r_siparis)
         self.devir = (self.kalite.devir or tz.devir).ornek(self.r_devir)
 
     def calis(self):
@@ -258,6 +282,8 @@ class _Tezgah:
                 self.cozgu_sayisi += self._olcumde()
                 continue
 
+            if self._plan_dk:
+                self._plan_kalite_degisti()
             hiz = tz.hiz_m_dk(self.devir, self.kalite)           # halı boyu, m / dk
             m2_dk = tz.m2_dk(self.devir, self.kalite)           # çift yüz m² / dk
             kopus_dk = self.devir * self._kopus_top / 1e5        # dakikada kopuş (hıza bağlı)
@@ -271,6 +297,7 @@ class _Tezgah:
                 "kontrol": self.kontrol_kalan,
                 "iplik_bitti": max(0.0, self.besleme_son - env.now) if besleme_bekliyor else math.inf,
                 "durdurma": (self.durdurmalar[0][0] - env.now) if self.durdurmalar else math.inf,
+                "kalite": self._sonraki_plan(env.now),
             }
             olay = min(adaylar, key=adaylar.get)
             dt = adaylar[olay]

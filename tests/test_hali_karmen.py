@@ -167,3 +167,19 @@ def test_vardiya_uretimi_atki_icerir():
     vu = r.vardiya_uretim
     assert "atki" in vu.columns
     assert abs(vu["atki"].sum() - r.tezgah["atki"].sum()) < 1e-6 * max(1.0, r.tezgah["atki"].sum())
+
+
+def test_kalite_plani_vardiyada_kaliteyi_degistirir():
+    """Geçmişi yeniden oynatırken her vardiyada gerçekte dokunan kalite kullanılır."""
+    from dataclasses import replace
+    from src.hali.model import kos
+    from src.hali.parametre import HaliParam, kalite
+    p = HaliParam(sure_gun=1.0, baslangic="2026-11-02 08:00")
+    sik, sey = kalite("SIK", 60), kalite("SEYREK", 30)
+    p = p.tezgah_guncelle("T01", kaliteler=((sik, 0.5), (sey, 0.5)))
+    p = replace(p, kalite_plani=(("T01", "2026-11-02 08:00", "SIK"), ("T01", "2026-11-02 16:00", "SEYREK")))
+    vu = kos(p, 3).vardiya_uretim
+    t1 = vu[vu["tezgah"] == "T01"].set_index("harf")
+    en = next(t.en_m for t in p.tezgahlar if t.ad == "T01")
+    assert abs(t1.loc["A", "m2"] / t1.loc["A", "atki"] - sik.m2_atki(en)) < 1e-9
+    assert abs(t1.loc["B", "m2"] / t1.loc["B", "atki"] - sey.m2_atki(en)) < 1e-9

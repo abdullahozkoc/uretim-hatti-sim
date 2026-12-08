@@ -364,6 +364,9 @@ class HaliParam:
     isinma_dk: float = 480.0
     baslangic: str = "2026-01-05 08:00"      # pazartesi, A vardiyası
     durdurmalar: tuple[Durdurma, ...] = ()   # ileri tarihli tezgâh durdurmaları
+    # geçmiş dönemi yeniden oynatırken hangi tezgahta hangi andan itibaren hangi kalite dokundu:
+    # ((tezgah, "YYYY-AA-GG SS:DD", kalite adı), ...). Boşsa kalite tezgahın kalite paylarından rastgele seçilir.
+    kalite_plani: tuple[tuple[str, str, str], ...] = ()
 
     kaynaklar: tuple[tuple[str, str], ...] = (
         ("tezgahlar", FABRIKA), ("halfe_basina_tezgah", FABRIKA), ("telci_basina_tezgah", FABRIKA),
@@ -561,7 +564,7 @@ class HaliParam:
             d["durdurmalar"] = tuple(Durdurma(**x) for x in d["durdurmalar"])
         if "kopus_mudahale" in d:
             d["kopus_mudahale"] = tuple((k, dag(v)) for k, v in d["kopus_mudahale"])
-        for k in ("molalar", "kaynaklar", "is_rolleri", "deneyim", "kopus_100k"):
+        for k in ("molalar", "kaynaklar", "is_rolleri", "deneyim", "kopus_100k", "kalite_plani"):
             if k in d:
                 d[k] = tuple(tuple(m) for m in d[k])
         if "yardim_isleri" in d:
